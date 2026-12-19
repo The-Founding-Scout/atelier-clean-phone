@@ -9,18 +9,19 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.work.Constraints
-import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import me.bpxdevjr.cleanphone.R
 import me.bpxdevjr.cleanphone.workers.CleanCacheWorker
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var tvResult: TextView
+    private var requestId: UUID? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,22 +41,13 @@ class MainActivity : AppCompatActivity() {
 
         btnClean.setOnClickListener { netoyer() }
         btnCancel.setOnClickListener { annuler() }
-
-        WorkManager.getInstance(this)
-            .getWorkInfosForUniqueWorkLiveData("clean_once")
-            .observe(this) { list ->
-                val info = list.firstOrNull()
-                if (info?.state == WorkInfo.State.SUCCEEDED) {
-                    val n = info.outputData.getInt("deleted", 0)
-                    tvResult.text = "Dernier nettoyage : $n fichiers supprimés"
-                }
-            }
     }
 
     override fun onResume() {
         super.onResume()
         val prefs = getSharedPreferences(CleanCacheWorker.PREFS, MODE_PRIVATE)
-        tvResult.text = "Dernier nettoyage : " + (prefs.getString(CleanCacheWorker.KEY_LAST_RESULT, "aucun"))
+        tvResult.text =
+            "Dernier nettoyage : " + (prefs.getString(CleanCacheWorker.KEY_LAST_RESULT, "aucun"))
     }
 
     private fun netoyer() {
@@ -72,13 +64,28 @@ class MainActivity : AppCompatActivity() {
             .setInitialDelay(5, TimeUnit.SECONDS)
             .build()
 
-        WorkManager.getInstance(this).enqueueUniqueWork("clean_once", ExistingWorkPolicy.KEEP, request)
+        requestId = request.id
+        WorkManager.getInstance(this).enqueue(request)
+
+        WorkManager.getInstance(this)
+            .getWorkInfoByIdLiveData(request.id)
+            .observe(this) { it ->
+                if (it?.state == WorkInfo.State.SUCCEEDED) {
+                    val n = it.outputData.getInt("deleted", 0)
+                    tvResult.text = "Dernier nettoyage : $n fichiers supprimés"
+                }
+            }
+
         Toast.makeText(this, "Nettoyage en cours...", Toast.LENGTH_SHORT).show()
     }
 
     private fun annuler() {
-        WorkManager.getInstance(this).cancelUniqueWork("clean_once")
-        Toast.makeText(this, "Nettoyage annulé", Toast.LENGTH_SHORT).show()
+        val id = requestId
 
+        if (id != null) {
+            WorkManager.getInstance(this).cancelWorkById(id)
+            requestId = null
+            Toast.makeText(this, "Nettoyage annulé", Toast.LENGTH_SHORT).show()
+        }
     }
 }
